@@ -226,6 +226,23 @@ def get_frame():
 
 
 # --------------------------------------------------------------------- tab renderers
+def _render_bgr_image(bgr: np.ndarray, max_w: int = 960):
+    """Render a BGR frame as an atomic base64 JPEG so cloud browsers never flash blank."""
+    import base64
+    h, w = bgr.shape[:2]
+    disp = cv2.resize(bgr, (max_w, max(1, int(h * max_w / w)))) if w > max_w else bgr
+    ok, buf = cv2.imencode(".jpg", disp, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+    if ok:
+        b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+        st.markdown(
+            f'<img src="data:image/jpeg;base64,{b64}" '
+            f'style="width:100%;height:auto;border-radius:10px;display:block;" />',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.image(cv2.cvtColor(disp, cv2.COLOR_BGR2RGB), use_container_width=True)
+
+
 def render_live():
     st.subheader(t("live_title"))
     st.markdown(f'<p class="pg-caption">{t("live_caption")}</p>', unsafe_allow_html=True)
@@ -235,19 +252,19 @@ def render_live():
             arr = cv2.imdecode(np.frombuffer(f.getvalue(), np.uint8), cv2.IMREAD_COLOR)
             pipe.reset_tracks()
             res = pipe.process_frame(arr, now=time.time())
-            st.image(cv2.cvtColor(res.annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
+            _render_bgr_image(res.annotated)
             st.caption(f"{f.name}: {t('counted')} **{res.count}** {t('chickens')}")
         return
 
-    @st.fragment(run_every=0.08 if st.session_state.running else None)
+    @st.fragment(run_every=0.20 if st.session_state.running else None)
     def live_view():
         if st.session_state.running:
             frame = get_frame()
             if frame is None:
                 # tolerate transient drops (webcam warm-up / stream reconnect);
-                # give up only after a sustained outage (~2 s of empty ticks).
+                # give up only after a sustained outage (~2.4 s of empty ticks).
                 st.session_state.cam_misses = st.session_state.get("cam_misses", 0) + 1
-                if st.session_state.cam_misses > 25:
+                if st.session_state.cam_misses > 12:
                     st.session_state.running = False
                     st.session_state.cam_misses = 0
                     st.warning(t("no_frame"))
@@ -266,7 +283,7 @@ def render_live():
         vcol, kcol = st.columns([3, 1], gap="medium")
         with vcol:
             if res is not None:
-                st.image(cv2.cvtColor(res.annotated, cv2.COLOR_BGR2RGB), use_container_width=True)
+                _render_bgr_image(res.annotated)
             else:
                 st.info(t("press_start"))
         with kcol:
