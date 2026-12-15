@@ -180,7 +180,31 @@ class Pipeline:
                 cid = self._open_case(frame, a, pr, box, zone)
                 new_cases.append(cid)
 
-        count = len(tracked)
+        # Draw & count any valid detections not yet assigned an active ByteTrack ID
+        # (prevents sudden count drops on low-FPS feeds or newly seen stationary birds)
+        tracked_boxes = [bx for bx, _ in meta.values()]
+        untracked_boxes = []
+        for d in dets:
+            dx1, dy1, dx2, dy2 = d.xyxy
+            d_area = max(1.0, (dx2 - dx1) * (dy2 - dy1))
+            matched = False
+            for tx1, ty1, tx2, ty2 in tracked_boxes:
+                ix1, iy1 = max(dx1, tx1), max(dy1, ty1)
+                ix2, iy2 = min(dx2, tx2), min(dy2, ty2)
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                union = d_area + max(1.0, (tx2 - tx1) * (ty2 - ty1)) - inter
+                if inter / max(1.0, union) >= 0.30:
+                    matched = True
+                    break
+            if not matched:
+                untracked_boxes.append(d.xyxy)
+                try:
+                    import cv2
+                    cv2.rectangle(annotated, (int(dx1), int(dy1)), (int(dx2), int(dy2)), draw.GREEN, 1)
+                except Exception:
+                    pass
+
+        count = len(tracked) + len(untracked_boxes)
         draw.draw_counter(annotated, count, dead=suspected,
                           extra=f"{self.s.farm_id}/{self.s.house_id} age {self.s.flock_age_days}d")
         if suspected:
